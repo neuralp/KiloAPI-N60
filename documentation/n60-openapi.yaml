@@ -1,0 +1,3336 @@
+openapi: 3.1.0
+info:
+  title: Kiloview N60 Bi-Directional NDI Converter API
+  description: |
+    API for controlling the Kiloview N60 Bi-Directional NDI Converter, supporting
+    NDI High Bandwidth (NDI|HB) and NDI|HX encoding/decoding. This device can function
+    as both an encoder and a decoder, converting between HDMI and NDI streams.
+
+    ## Authentication
+    Login requires a two-step process:
+    1. POST to `/api/systemctrl/users/login` to obtain a token and alias.
+    2. Construct a cookie with the token, alias, and username, then call
+       `/api/systemctrl/users/session` for session validation.
+
+    Include the cookie in subsequent request headers:
+    `Cookie: language=en; user=admin; alias=Admin; token=<token>`
+
+    ## Common Headers
+    Most endpoints accept an `App` header with a JSON language preference:
+    `App: {"language":"en"}` (supported values: `"en"`, `"zh"`)
+  version: 2.01.0
+  contact:
+    name: Kiloview
+    url: 'https://www.kiloview.com'
+  license:
+    name: Proprietary
+    url: 'https://www.kiloview.com'
+servers:
+  - url: 'http://{deviceIp}'
+    description: N60 Device (HTTP)
+    variables:
+      deviceIp:
+        default: 192.168.1.100
+        description: IP address of the N60 device
+  - url: 'https://{deviceIp}'
+    description: N60 Device (HTTPS)
+    variables:
+      deviceIp:
+        default: 192.168.1.100
+        description: IP address of the N60 device
+tags:
+  - name: User Management
+    description: 'User login, session, CRUD operations'
+  - name: System Time Zone
+    description: Time zone and system time configuration
+  - name: System Configuration
+    description: 'Device settings, firmware, reboot, factory reset'
+  - name: Decoding
+    description: NDI decoding stream selection and output configuration
+  - name: Discovery Service
+    description: 'NDI source discovery, groups, and manual source management'
+  - name: Presets
+    description: Decoder preset management (favorites for quick source switching)
+  - name: Decoding PTZ
+    description: PTZ camera control in decoding mode
+  - name: Encoding
+    description: NDI encoding parameters and stream management
+  - name: Streams
+    description: 'NDI stream properties, bitrate, and connection info'
+  - name: Mode
+    description: Switch between encoding and decoding modes
+  - name: Encode PTZ
+    description: PTZ camera control in encoding mode
+  - name: QR Code
+    description: QR code scanning for mobile decoding access
+  - name: Network Management
+    description: 'Network card configuration, link aggregation, MDNS'
+  - name: Static Routes
+    description: Static route CRUD operations
+  - name: KiloLink
+    description: KiloLink server connectivity for centralized device management
+  - name: Voice Intercom
+    description: Device-to-device and web-to-device voice communication
+paths:
+  /api/systemctrl/users/login:
+    post:
+      tags:
+        - User Management
+      operationId: userLogin
+      summary: User Login
+      description: |
+        Obtain a token and alias for authentication. This alone does not log in —
+        you must construct a cookie and validate via the session endpoint.
+      parameters:
+        - $ref: '#/components/parameters/AppHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - username
+                - password
+              properties:
+                username:
+                  type: string
+                  example: admin
+                password:
+                  type: string
+                  example: Admin123
+      responses:
+        '200':
+          description: Login token issued
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  result:
+                    type: string
+                    example: ok
+                  data:
+                    type: object
+                    properties:
+                      token:
+                        type: string
+                        description: Token for login persistence
+                        example: 0621da14f9d6546688cf87c5eab9c2f9
+                      alias:
+                        type: string
+                        example: Admin
+                      changed:
+                        type: boolean
+                        description: Whether the user has changed the initial password
+                  msg:
+                    type: string
+                    nullable: true
+  /api/systemctrl/users/session:
+    get:
+      tags:
+        - User Management
+      operationId: loginVerification
+      summary: Login Verification / Session Check
+      description: |
+        Validates the session for normal login or KiloLink reverse proxy requests.
+        For normal login, include Cookie in the request header.
+        For KiloLink proxy, include the `platform` header.
+      parameters:
+        - name: platform
+          in: header
+          schema:
+            type: string
+            example: this-is-made-by-kiloview-for-platform-login
+        - name: Cookie
+          in: header
+          schema:
+            type: string
+            example: language=zh; user=kiloview; alias=Kiloview; token=18532c790a58dcc31b0d473b3a791770
+      responses:
+        '200':
+          description: Session valid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultOk'
+  /api/systemctrl/users/list:
+    get:
+      tags:
+        - User Management
+      operationId: getAllUsers
+      summary: Get All Users
+      description: Retrieve all users that can log in to the device.
+      responses:
+        '200':
+          description: User list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  result:
+                    type: string
+                    example: ok
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/UserInfo'
+  /api/systemctrl/users/add:
+    post:
+      tags:
+        - User Management
+      operationId: addUser
+      summary: Add User
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - id
+                - password
+                - confirmNewPassword
+                - alias
+                - enable_web
+                - enable_api
+              properties:
+                id:
+                  type: string
+                  description: Username
+                  example: test_user
+                alias:
+                  type: string
+                  example: test_user
+                password:
+                  type: string
+                  example: qwer1234
+                confirmNewPassword:
+                  type: string
+                  example: qwer1234
+                enable_web:
+                  type: boolean
+                enable_api:
+                  type: boolean
+      responses:
+        '200':
+          description: User added
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultOk'
+  /api/systemctrl/users/remove:
+    post:
+      tags:
+        - User Management
+      operationId: deleteUser
+      summary: Delete User (single or batch)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - ids
+              properties:
+                ids:
+                  oneOf:
+                    - type: string
+                      example: Jack
+                    - type: array
+                      items:
+                        type: string
+                      example:
+                        - Jack
+                        - Bob
+                  description: Username or list of usernames to delete
+      responses:
+        '200':
+          description: User(s) deleted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultOk'
+  /api/systemctrl/users/modify:
+    post:
+      tags:
+        - User Management
+      operationId: modifyUser
+      summary: Modify User Information
+      description: Modify user information (only nickname can be changed).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - id
+                - alias
+                - enable_web
+                - enable_api
+              properties:
+                id:
+                  type: string
+                  example: test1
+                alias:
+                  type: string
+                  example: test11
+                enable_web:
+                  type: boolean
+                enable_api:
+                  type: boolean
+      responses:
+        '200':
+          description: User modified
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultOk'
+  /api/systemctrl/systime/setLocation:
+    post:
+      tags:
+        - System Time Zone
+      operationId: setLocationTimeZone
+      summary: Set Location Time Zone
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - timezone
+              properties:
+                timezone:
+                  type: string
+                  example: Asia/Shanghai
+                offset:
+                  type: integer
+                  description: 'GMT offset (-14 to 12), used if timezone not found'
+                  example: 8
+      responses:
+        '200':
+          description: Time zone set
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultOk'
+  /api/systemctrl/systime/setTime:
+    post:
+      tags:
+        - System Time Zone
+      operationId: setSystemTime
+      summary: Set System Time
+      description: 'Sync with PC, manually set, or sync from NTP server.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - timetype
+              properties:
+                timetype:
+                  type: string
+                  enum:
+                    - pc
+                    - manual
+                    - ntp
+                  description: 'pc: sync with PC; manual: set manually; ntp: sync from NTP'
+                time:
+                  type: string
+                  description: 'Required for pc/manual. Format: Y-m-d H:M:S'
+                  example: '2023-08-07 17:37:14'
+                ntp:
+                  type: string
+                  description: NTP server addresses separated by spaces. Required for ntp.
+                  example: ntp1.aliyun.com ntp2.aliyun.com ntp3.aliyun.com
+      responses:
+        '200':
+          description: System time set
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultOk'
+  /api/systemctrl/system/components:
+    get:
+      tags:
+        - System Configuration
+      operationId: getOpenSourceLicense
+      summary: Get Open Source License
+      responses:
+        '200':
+          description: Open source license list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    name:
+                      type: string
+                    url:
+                      type: string
+                    software:
+                      type: string
+                    address:
+                      type: string
+  /api/systemctrl/system/getHostname:
+    get:
+      tags:
+        - System Configuration
+      operationId: getDeviceName
+      summary: Get Device Name
+      responses:
+        '200':
+          description: Device name
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  result:
+                    type: string
+                  data:
+                    type: object
+                    properties:
+                      hostname:
+                        type: string
+                        example: N60-123456
+  /api/systemctrl/system/setHostname:
+    get:
+      tags:
+        - System Configuration
+      operationId: setDeviceName
+      summary: Set Device Name
+      parameters:
+        - name: name
+          in: query
+          required: true
+          schema:
+            type: string
+            example: N60
+      responses:
+        '200':
+          description: Device name set
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultOk'
+  /api/systemctrl/system/getProtocol:
+    get:
+      tags:
+        - System Configuration
+      operationId: getProtocol
+      summary: Get HTTP and HTTPS port switch status
+      responses:
+        '200':
+          description: Protocol status
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  result:
+                    type: string
+                  msg:
+                    type: string
+                    nullable: true
+                  data:
+                    $ref: '#/components/schemas/ProtocolConfig'
+  /api/systemctrl/system/setProtocol:
+    post:
+      tags:
+        - System Configuration
+      operationId: setProtocol
+      summary: Set HTTP and HTTPS port switch
+      description: HTTP and HTTPS cannot be turned off simultaneously.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProtocolConfig'
+      responses:
+        '200':
+          description: Protocol settings updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultOk'
+  /api/systemctrl/system/reFactory:
+    get:
+      tags:
+        - System Configuration
+      operationId: factoryReset
+      summary: Factory Reset
+      description: 'Clears all settings, restoring to factory state of current firmware version.'
+      responses:
+        '200':
+          description: Factory reset initiated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultOk'
+  /api/systemctrl/system/restore:
+    get:
+      tags:
+        - System Configuration
+      operationId: reset
+      summary: Reset (Restart codec service)
+      description: Restarts the encoding and decoding service.
+      responses:
+        '200':
+          description: Service restarted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultOk'
+  /api/systemctrl/system/reboot:
+    get:
+      tags:
+        - System Configuration
+      operationId: rebootDevice
+      summary: Reboot Device
+      responses:
+        '200':
+          description: Device rebooting
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultOk'
+  /api/systemctrl/system/getNetworkSpeed:
+    get:
+      tags:
+        - System Configuration
+      operationId: getNetworkCardSpeed
+      summary: Get Network Card Speed
+      parameters:
+        - name: ifname
+          in: query
+          schema:
+            type: string
+            enum:
+              - eth0
+              - eth1
+          description: 'If omitted, both network cards are returned.'
+      responses:
+        '200':
+          description: Network speed data
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  result:
+                    type: string
+                  data:
+                    type: object
+                    properties:
+                      eth0:
+                        $ref: '#/components/schemas/NetworkSpeed'
+                      eth1:
+                        $ref: '#/components/schemas/NetworkSpeed'
+  /api/systemctrl/system/getSystemInfo:
+    get:
+      tags:
+        - System Configuration
+      operationId: getSystemInfo
+      summary: Get System Information
+      parameters:
+        - name: version
+          in: query
+          schema:
+            type: boolean
+        - name: cpu
+          in: query
+          schema:
+            type: boolean
+        - name: memory
+          in: query
+          schema:
+            type: boolean
+        - name: disk
+          in: query
+          schema:
+            type: boolean
+        - name: persisTime
+          in: query
+          schema:
+            type: boolean
+      responses:
+        '200':
+          description: System information
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  result:
+                    type: string
+                  data:
+                    $ref: '#/components/schemas/SystemInfo'
+  /api/systemctrl/system/upload:
+    post:
+      tags:
+        - System Configuration
+      operationId: uploadFirmware
+      summary: Upload Firmware Upgrade
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+                - file
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: Firmware .bin file
+      responses:
+        '200':
+          description: Firmware uploaded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultOk'
+  /api/systemctrl/system/production_off:
+    post:
+      tags:
+        - System Configuration
+      operationId: setTestingPageService
+      summary: Switch for testing page service
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - value
+              properties:
+                value:
+                  type: boolean
+      responses:
+        '200':
+          description: Switch toggled
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  result:
+                    type: string
+                  data:
+                    type: object
+                    properties:
+                      value:
+                        type: boolean
+  /api/systemctrl/system/production_stat:
+    get:
+      tags:
+        - System Configuration
+      operationId: getTestingPageServiceStatus
+      summary: Get testing page service status
+      responses:
+        '200':
+          description: Service status
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  result:
+                    type: string
+                  data:
+                    type: object
+                    properties:
+                      value:
+                        type: boolean
+  /api/codec/decode/addSpec:
+    post:
+      tags:
+        - Decoding
+      operationId: selectCurrentDecodingStream
+      summary: Select current decoding stream from discovery list
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - name
+                - url
+                - group
+              properties:
+                id:
+                  type: integer
+                  description: Index of the NDI Source in the list (backup field)
+                name:
+                  type: string
+                  description: NDI Source Name
+                  example: N60 (Decoding Channel)
+                url:
+                  type: string
+                  description: 'NDI Source URL (format: IP:port)'
+                  example: '192.168.42.249:5961'
+                group:
+                  type: string
+                  description: NDI Group (empty string = default public group)
+                  example: public
+      responses:
+        '200':
+          description: Decoding stream selected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultOk'
+  /api/codec/decode/add:
+    post:
+      tags:
+        - Decoding
+      operationId: selectDecodingStreamFromPreset
+      summary: Select a decoding stream from a preset
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - id
+              properties:
+                id:
+                  type: integer
+                  minimum: 0
+                  maximum: 9
+                  description: 'Preset ID (0=blank/no decode, 1-9=preset slots)'
+                  example: 2
+      responses:
+        '200':
+          description: Preset applied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultOk'
+  /api/codec/decode/get:
+    get:
+      tags:
+        - Decoding
+      operationId: getDecodingInfo
+      summary: Get decoding information
+      description: 'Returns all decoding page information including source resolution, frame rate, audio channels, and output mappings.'
+      responses:
+        '200':
+          description: Decoding information
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  result:
+                    type: string
+                  data:
+                    $ref: '#/components/schemas/DecodingInfo'
+  /api/codec/decode/output_set:
+    post:
+      tags:
+        - Decoding
+      operationId: setOutputDecodingInfo
+      summary: Set output decoding information
+      description: 'Set resolution, HDMI/line-out channel count and mapping, HDCP, color space.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DecodingOutputSettings'
+      responses:
+        '200':
+          description: Output settings applied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultOk'
+  /api/codec/decode/setConnection:
+    post:
+      tags:
+        - Decoding
+      operationId: setNdiConnectionMode
+      summary: Set NDI connection mode
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - ndi_connection
+              properties:
+                ndi_connection:
+                  type: string
+                  enum:
+                    - tcp
+                    - rudp
+                    - unicast
+                    - multicast
+                  description: 'tcp=TCP, rudp=RUDP, unicast=Disable Multi-TCP, multicast=Multicast'
+      responses:
+        '200':
+          description: Connection mode set
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultOk'
+  /api/codec/discovery/setDiscoveryServer:
+    post:
+      tags:
+        - Discovery Service
+      operationId: setDiscoveryServer
+      summary: Set Discovery Server
+      description: Connect device to a discovery server for cross-subnet NDI or non-multicast networks.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - enable
+                - address
+              properties:
+                enable:
+                  type: boolean
+                address:
+                  type: string
+      responses:
+        '200':
+          description: Discovery server set
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultOk'
+  /api/codec/discovery/getDiscoveryServer:
+    get:
+      tags:
+        - Discovery Service
+      operationId: getDiscoveryServer
+      summary: Get discovery server settings
+      responses:
+        '200':
+          description: Discovery server config
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  result:
+                    type: string
+                  data:
+                    type: object
+                    properties:
+                      enable:
+                        type: boolean
+                      address:
+                        type: string
+  /api/codec/discovery/scan:
+    get:
+      tags:
+        - Discovery Service
+      operationId: scanNdiSources
+      summary: Scan and retrieve NDI Source list
+      responses:
+        '200':
+          description: NDI source list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  result:
+                    type: string
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/NdiSource'
+                  data_size:
+                    type: integer
+  /api/codec/discovery/addManualIpsGroups:
+    post:
+      tags:
+        - Discovery Service
+      operationId: addManualSourceConfig
+      summary: Manually add NDI source configuration
+      description: Add NDI sources from different subnets.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - groups
+                - manuals
+              properties:
+                groups:
+                  type: array
+                  items:
+                    type: string
+                  example:
+                    - public
+                manuals:
+                  type: array
+                  items:
+                    type: string
+                  example:
+                    - 128.168.38.207
+      responses:
+        '200':
+          description: Source added
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultOk'
+  /api/codec/discovery/getManualIpsGroups:
+    get:
+      tags:
+        - Discovery Service
+      operationId: getManualNdiSources
+      summary: Get manually added NDI source addresses
+      responses:
+        '200':
+          description: Manual source list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  result:
+                    type: string
+                  data:
+                    type: object
+                    properties:
+                      groups:
+                        type: array
+                        items:
+                          type: string
+                      manuals:
+                        type: array
+                        items:
+                          type: string
+  /api/codec/discovery/setDiscoveryGroupChannel:
+    post:
+      tags:
+        - Discovery Service
+      operationId: setDiscoveryGroupChannel
+      summary: Set discovery parameters in decoding mode
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - group_name
+                - channel_name
+              properties:
+                group_name:
+                  type: string
+                  example: public
+                channel_name:
+                  type: string
+                  example: Decoding Channel
+      responses:
+        '200':
+          description: Discovery params set
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultOk'
+  /api/codec/discovery/getDiscoveryGroupChannel:
+    get:
+      tags:
+        - Discovery Service
+      operationId: getDiscoveryGroupChannel
+      summary: Get discovery parameters for decoding mode
+      responses:
+        '200':
+          description: Discovery group and channel
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  result:
+                    type: string
+                  data:
+                    type: object
+                    properties:
+                      group_name:
+                        type: string
+                      channel_name:
+                        type: string
+  /api/codec/preset/get:
+    get:
+      tags:
+        - Presets
+      operationId: getPresetList
+      summary: Get the preset list
+      responses:
+        '200':
+          description: Preset list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  result:
+                    type: string
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Preset'
+  /api/codec/preset/add:
+    post:
+      tags:
+        - Presets
+      operationId: addPreset
+      summary: Add preset
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - position
+                - name
+                - url
+                - group
+              properties:
+                position:
+                  type: integer
+                  minimum: 1
+                  maximum: 9
+                name:
+                  type: string
+                  example: N60X (Chan1)
+                url:
+                  type: string
+                  example: '192.168.38.61:5961'
+                group:
+                  type: string
+                  example: public
+      responses:
+        '200':
+          description: Preset added
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultOk'
+  /api/codec/preset/remove:
+    post:
+      tags:
+        - Presets
+      operationId: deletePreset
+      summary: Delete preset
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - id
+              properties:
+                id:
+                  type: integer
+                  minimum: 1
+                  maximum: 9
+      responses:
+        '200':
+          description: Preset deleted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultOk'
+  /api/codec/preset/set_blank_color:
+    post:
+      tags:
+        - Presets
+      operationId: setBackgroundColor
+      summary: Set blank preset background color
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - BlankColor
+              properties:
+                BlankColor:
+                  type: string
+                  description: Hex color code
+                  example: '#ffffff'
+      responses:
+        '200':
+          description: Color set
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultOk'
+  /api/codec/ptz_decode/ptzControl:
+    get:
+      tags:
+        - Decoding PTZ
+      operationId: decodingPtzControl
+      summary: Decoding mode PTZ control
+      parameters:
+        - name: action
+          in: query
+          required: true
+          schema:
+            type: string
+            enum:
+              - up
+              - down
+              - left
+              - right
+              - home
+              - stop-move
+              - stop-all
+              - zoom-in
+              - zoom-out
+              - focus-in
+              - focus-out
+              - recall-preset
+              - store-preset
+        - name: speed
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 100
+            default: 50
+        - name: id
+          in: query
+          schema:
+            type: integer
+            description: Position for preset commands (1-16)
+        - $ref: '#/components/parameters/LanguageHeader'
+      responses:
+        '200':
+          description: PTZ command executed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultOk'
+  /api/codec/encoders/list:
+    post:
+      tags:
+        - Encoding
+      operationId: getEncoderObjects
+      summary: Get the names of all encoding objects
+      responses:
+        '200':
+          description: Encoder object names
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+                  enum:
+                    - main
+                    - sub
+                    - main_full
+                example:
+                  - main
+                  - sub
+                  - main_full
+  /api/codec/encoders/choose_encode:
+    post:
+      tags:
+        - Encoding
+      operationId: encodingStreamSwitch
+      summary: Encoding stream switch (HX and/or HB)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - main
+                - main_full
+              properties:
+                main:
+                  type: integer
+                  enum:
+                    - 0
+                    - 1
+                  description: 'NDI|HX stream: 0=Off, 1=On'
+                main_full:
+                  type: integer
+                  enum:
+                    - 0
+                    - 1
+                  description: 'NDI|HB stream: 0=Off, 1=On'
+      responses:
+        '200':
+          description: Stream switch applied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultOk'
+  '/api/codec/encoder/{encoder_stream}/get':
+    post:
+      tags:
+        - Encoding
+      operationId: getEncodingParams
+      summary: Get encoding stream encoding parameters
+      parameters:
+        - name: encoder_stream
+          in: path
+          required: true
+          schema:
+            type: string
+            enum:
+              - main
+              - sub
+              - main_full
+      responses:
+        '200':
+          description: Encoding parameters
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EncodingParams'
+  '/api/codec/encoder/{encoder_stream}/get_capture':
+    post:
+      tags:
+        - Encoding
+      operationId: getVideoSourceParams
+      summary: Get video source parameters
+      parameters:
+        - name: encoder_stream
+          in: path
+          required: true
+          schema:
+            type: string
+            enum:
+              - main
+              - main_full
+      responses:
+        '200':
+          description: Video source parameters
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VideoSourceParams'
+  /api/codec/encoder/main/set:
+    post:
+      tags:
+        - Encoding
+      operationId: setMainStreamParams
+      summary: Set main stream (NDI|HX) encoding parameters
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetEncodingParams'
+      responses:
+        '200':
+          description: Parameters set
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultOk'
+  /api/codec/encoder/main_full/set:
+    post:
+      tags:
+        - Encoding
+      operationId: setFullNdiStreamParams
+      summary: Set FULL NDI stream (NDI|HB) encoding parameters
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - key
+              properties:
+                key:
+                  type: string
+                  enum:
+                    - main_full
+                target_bitrate:
+                  type: integer
+                  description: 'Encoding quality: 55=Very Low, 75=Low, 100=Default, 150=High, 200=Very High'
+      responses:
+        '200':
+          description: Parameters set
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultOk'
+  '/api/codec/streams/{stream_name}/list':
+    get:
+      tags:
+        - Streams
+      operationId: getStreamInfo
+      summary: Get stream information
+      parameters:
+        - name: stream_name
+          in: path
+          required: true
+          schema:
+            type: string
+            enum:
+              - main
+              - main_full
+      responses:
+        '200':
+          description: Stream information
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/StreamInfo'
+  '/api/codec/streams/{stream_name}/reset':
+    get:
+      tags:
+        - Streams
+      operationId: restreamAllStreams
+      summary: Re-stream all streams
+      parameters:
+        - name: stream_name
+          in: path
+          required: true
+          schema:
+            type: string
+            enum:
+              - main
+              - main_full
+      responses:
+        '200':
+          description: Streams restarted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultOk'
+  '/api/codec/streams/{stream_name}/{stream_key}/get':
+    get:
+      tags:
+        - Streams
+      operationId: getStreamProperties
+      summary: Get stream-related properties and configurations
+      parameters:
+        - name: stream_name
+          in: path
+          required: true
+          schema:
+            type: string
+            enum:
+              - main
+              - main_full
+        - name: stream_key
+          in: path
+          required: true
+          schema:
+            type: string
+            enum:
+              - ndi-hx
+              - ndi-full
+          description: 'Must match stream_name: main→ndi-hx, main_full→ndi-full'
+      responses:
+        '200':
+          description: Stream properties
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StreamProperties'
+  '/api/codec/streams/{stream_name}/{stream_key}/get_dynamic_state':
+    get:
+      tags:
+        - Streams
+      operationId: getStreamDynamicState
+      summary: Get real-time bitrate and connection count
+      parameters:
+        - name: stream_name
+          in: path
+          required: true
+          schema:
+            type: string
+            enum:
+              - main
+              - main_full
+        - name: stream_key
+          in: path
+          required: true
+          schema:
+            type: string
+            enum:
+              - ndi-hx
+              - ndi-full
+      responses:
+        '200':
+          description: Dynamic state
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  bitrate:
+                    type: integer
+                    description: Real-time bitrate
+                  connections:
+                    type: integer
+                    description: 'Connection count (reserved, defaults to 0)'
+  '/api/codec/streams/{stream_name}/{stream_key}/set':
+    post:
+      tags:
+        - Streams
+      operationId: updateStreamConfig
+      summary: Update stream-related configuration
+      parameters:
+        - name: stream_name
+          in: path
+          required: true
+          schema:
+            type: string
+            enum:
+              - main
+              - main_full
+        - name: stream_key
+          in: path
+          required: true
+          schema:
+            type: string
+            enum:
+              - ndi-hx
+              - ndi-full
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                group:
+                  type: string
+                  description: NDI Group
+                channel_name:
+                  type: string
+                connection:
+                  type: string
+                  enum:
+                    - disable_rudp
+                    - rudp
+                    - udp
+                    - multicast
+                  description: 'disable_rudp=Default, rudp=RUDP, udp=Disable Multi-TCP, multicast=Multicast'
+                types:
+                  type: string
+                  description: Keep consistent with stream_key
+      responses:
+        '200':
+          description: Configuration updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultOk'
+  /api/codec/mode/set:
+    post:
+      tags:
+        - Mode
+      operationId: setWorkingMode
+      summary: Set Working Mode (Encoding or Decoding)
+      description: Device restarts after switching (~1 minute).
+      parameters:
+        - name: mode
+          in: query
+          required: true
+          schema:
+            type: string
+            enum:
+              - encode
+              - decode
+      responses:
+        '200':
+          description: Mode switch initiated
+          content:
+            text/plain:
+              schema:
+                type: string
+                example: 'true'
+  /api/codec/mode/get:
+    get:
+      tags:
+        - Mode
+      operationId: getWorkingMode
+      summary: Get Working Mode
+      responses:
+        '200':
+          description: Current mode
+          content:
+            text/plain:
+              schema:
+                type: string
+                enum:
+                  - encode
+                  - decode
+  /api/codec/ptz/ptzControl:
+    get:
+      tags:
+        - Encode PTZ
+      operationId: encodePtzControl
+      summary: Encode PTZ Control
+      parameters:
+        - name: action
+          in: query
+          required: true
+          schema:
+            type: string
+            enum:
+              - up
+              - down
+              - left
+              - right
+              - home
+              - stop-move
+              - stop-all
+              - zoom-in
+              - zoom-out
+              - focus-in
+              - focus-out
+              - recall-preset
+              - store-preset
+        - name: speed
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 100
+            default: 50
+        - name: id
+          in: query
+          schema:
+            type: integer
+            description: Position for preset commands (1-16)
+        - $ref: '#/components/parameters/LanguageHeader'
+      responses:
+        '200':
+          description: PTZ command executed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultOk'
+  /api/codec/ptz/getPtzInfo:
+    get:
+      tags:
+        - Encode PTZ
+      operationId: getPtzInfo
+      summary: Get PTZ Information
+      responses:
+        '200':
+          description: PTZ configuration
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  result:
+                    type: string
+                  data:
+                    $ref: '#/components/schemas/PtzInfo'
+  /api/codec/ptz/getPtzProtocol:
+    get:
+      tags:
+        - Encode PTZ
+      operationId: getPtzProtocol
+      summary: Get PTZ Protocol list
+      responses:
+        '200':
+          description: Supported protocols
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  result:
+                    type: string
+                  msg:
+                    type: string
+                    nullable: true
+                  data:
+                    type: array
+                    items:
+                      type: string
+                    example:
+                      - Sony Visca
+                      - Pelco-d
+                      - Pelco-p
+  /api/codec/ptz/getSerialDevice:
+    get:
+      tags:
+        - Encode PTZ
+      operationId: getSerialDevices
+      summary: Get Serial Devices
+      responses:
+        '200':
+          description: Serial device list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  result:
+                    type: string
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        device:
+                          type: string
+                          example: ttyUSB0
+                        driver:
+                          type: string
+                          example: FTDI
+  /api/codec/ptz/modify:
+    post:
+      tags:
+        - Encode PTZ
+      operationId: modifyPtzInfo
+      summary: Modify PTZ Information
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PtzModifyRequest'
+      responses:
+        '200':
+          description: PTZ info modified
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  result:
+                    type: string
+                  msg:
+                    type: string
+                    nullable: true
+  /api/codec/qr_code/virtual_login:
+    get:
+      tags:
+        - QR Code
+      operationId: virtualUserLogin
+      summary: Virtual User Identity Login
+      responses:
+        '200':
+          description: Virtual user ID
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  result:
+                    type: string
+                  data:
+                    type: object
+                    properties:
+                      current_virtual_user:
+                        type: string
+  /api/codec/qr_code/qrcode_get:
+    get:
+      tags:
+        - QR Code
+      operationId: getQrCodeId
+      summary: Get QR Code ID
+      responses:
+        '200':
+          description: QR code identifier
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  result:
+                    type: string
+                  data:
+                    type: object
+                    properties:
+                      qrcode_id:
+                        type: string
+  /api/codec/qr_code/qrcode_session:
+    post:
+      tags:
+        - QR Code
+      operationId: qrCodeVerification
+      summary: QR Code Verification
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - current_virtual_user
+              properties:
+                current_virtual_user:
+                  type: string
+                qrcode_id:
+                  type: string
+      responses:
+        '200':
+          description: Verification result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultOk'
+  /api/codec/qr_code/check_mode:
+    get:
+      tags:
+        - QR Code
+      operationId: checkDecodingMode
+      summary: Check if the Current Mode is Decoding
+      parameters:
+        - $ref: '#/components/parameters/LanguageHeader'
+      responses:
+        '200':
+          description: Mode check result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  result:
+                    type: string
+                    enum:
+                      - ok
+                      - verficationError
+                  msg:
+                    type: string
+                    nullable: true
+  /api/codec/qr_code/get_qrcode:
+    get:
+      tags:
+        - QR Code
+      operationId: getQrCode
+      summary: Get QR Code image path
+      responses:
+        '200':
+          description: QR code image
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  result:
+                    type: string
+                  data:
+                    type: object
+                    properties:
+                      image_path:
+                        type: string
+  /api/networkmanager/network/GetLinkinfo:
+    get:
+      tags:
+        - Network Management
+      operationId: getAllNetworkInfo
+      summary: Get All Network Information
+      responses:
+        '200':
+          description: Network info for all interfaces
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  result:
+                    type: string
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/NetworkInfo'
+  /api/networkmanager/network/ChangeLinkinfo:
+    post:
+      tags:
+        - Network Management
+      operationId: modifyNetworkInfo
+      summary: Modify current device network information
+      description: Backup interface — not used to set network information on actual machine.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - ifname
+                - cfg
+              properties:
+                ifname:
+                  type: string
+                  enum:
+                    - eth0
+                    - eth1
+                cfg:
+                  $ref: '#/components/schemas/NetworkConfig'
+      responses:
+        '200':
+          description: Network info modified
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultOk'
+  /api/networkmanager/network/SetSwitch:
+    post:
+      tags:
+        - Network Management
+      operationId: ethernetSwitch
+      summary: Ethernet switch (enable/disable network card)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - ifname
+                - enable
+              properties:
+                ifname:
+                  type: string
+                  enum:
+                    - eth0
+                    - eth1
+                enable:
+                  type: boolean
+      responses:
+        '200':
+          description: Switch toggled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultOk'
+  /api/networkmanager/network/GetEthernets:
+    get:
+      tags:
+        - Network Management
+      operationId: getNetworkCardInfo
+      summary: Get network card information
+      parameters:
+        - name: ifname
+          in: query
+          required: true
+          schema:
+            type: string
+            enum:
+              - eth0
+              - eth1
+      responses:
+        '200':
+          description: Network card info
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  result:
+                    type: string
+                  data:
+                    $ref: '#/components/schemas/NetworkInfo'
+  /api/networkmanager/network/SetEthernets:
+    post:
+      tags:
+        - Network Management
+      operationId: setNetworkCardInfo
+      summary: Set network card information
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - ifname
+                - address
+                - netmask
+                - gw
+                - mac
+                - method
+                - dns
+              properties:
+                ifname:
+                  type: string
+                  enum:
+                    - eth0
+                    - eth1
+                address:
+                  type: string
+                netmask:
+                  type: string
+                gw:
+                  type: string
+                mac:
+                  type: string
+                method:
+                  type: string
+                  enum:
+                    - dhcp
+                    - static
+                dns:
+                  type: string
+                  description: Semicolon-separated DNS addresses
+      responses:
+        '200':
+          description: Network card configured
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultOk'
+  /api/networkmanager/network/SetBonding:
+    post:
+      tags:
+        - Network Management
+      operationId: setLinkAggregation
+      summary: Set link aggregation
+      description: 'Activates link aggregation mode, disabling normal network card mode.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BondingConfig'
+      responses:
+        '200':
+          description: Link aggregation configured (device IP changes; no response body returned)
+  /api/networkmanager/network/GetBondingInfo:
+    get:
+      tags:
+        - Network Management
+      operationId: getLinkAggregationInfo
+      summary: Get link aggregation information
+      responses:
+        '200':
+          description: Link aggregation info
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BondingInfo'
+  /api/networkmanager/network/ResetMDNS:
+    get:
+      tags:
+        - Network Management
+      operationId: restartMdns
+      summary: Restart MDNS
+      responses:
+        '200':
+          description: MDNS restarted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultOk'
+  /api/networkmanager/static/routing/add:
+    post:
+      tags:
+        - Static Routes
+      operationId: addStaticRoute
+      summary: Add Static Route
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StaticRouteRequest'
+      responses:
+        '200':
+          description: Route added
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultOk'
+  /api/networkmanager/static/routing/get:
+    get:
+      tags:
+        - Static Routes
+      operationId: getStaticRouteList
+      summary: Get static route list
+      responses:
+        '200':
+          description: Route list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/StaticRoute'
+  /api/networkmanager/static/routing/modify:
+    post:
+      tags:
+        - Static Routes
+      operationId: modifyStaticRoute
+      summary: Modify static route
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - type: object
+                  required:
+                    - id
+                  properties:
+                    id:
+                      type: integer
+                      description: Route list ID
+                - $ref: '#/components/schemas/StaticRouteRequest'
+      responses:
+        '200':
+          description: Route modified
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultOk'
+  /api/networkmanager/static/routing/del:
+    post:
+      tags:
+        - Static Routes
+      operationId: deleteStaticRoute
+      summary: Delete static route (single or batch)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - ids
+              properties:
+                ids:
+                  oneOf:
+                    - type: integer
+                    - type: array
+                      items:
+                        type: integer
+      responses:
+        '200':
+          description: Route(s) deleted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultOk'
+  /api/networkmanager/static/routing/set:
+    post:
+      tags:
+        - Static Routes
+      operationId: staticRouteSwitch
+      summary: Static route switch (enable/disable)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - id
+                - status
+              properties:
+                id:
+                  type: integer
+                status:
+                  type: integer
+                  enum:
+                    - 0
+                    - 1
+                  description: '0=Disable, 1=Enable'
+      responses:
+        '200':
+          description: Route switch toggled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultOk'
+  /api/KiloLink/networks:
+    get:
+      tags:
+        - KiloLink
+      operationId: getKiloLinkNetworks
+      summary: Get Current Device Network Interfaces
+      description: Returns eth0/eth1 in normal mode or bond0 in link aggregation mode.
+      responses:
+        '200':
+          description: Network interface list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  result:
+                    type: string
+                  list:
+                    type: array
+                    items:
+                      type: string
+                    example:
+                      - eth0
+                      - eth1
+  /api/KiloLink/get:
+    get:
+      tags:
+        - KiloLink
+      operationId: getKiloLinkSettings
+      summary: Get KiloLink client settings
+      responses:
+        '200':
+          description: KiloLink configuration
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  result:
+                    type: string
+                  cfg:
+                    $ref: '#/components/schemas/KiloLinkConfig'
+                  status:
+                    type: integer
+  /api/KiloLink/set:
+    post:
+      tags:
+        - KiloLink
+      operationId: setKiloLinkSettings
+      summary: Set KiloLink client configuration
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/KiloLinkConfig'
+      responses:
+        '200':
+          description: Configuration saved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultOk'
+  /api/KiloLink/check_proxy_token:
+    get:
+      tags:
+        - KiloLink
+      operationId: validateKiloLinkToken
+      summary: Validate KiloLink proxy token
+      parameters:
+        - name: token
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Token validation result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  result:
+                    type: string
+                  valid:
+                    type: boolean
+  /api/talk/addDevice:
+    post:
+      tags:
+        - Voice Intercom
+      operationId: addTalkDevice
+      summary: Add Device for voice intercom
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - type
+                - ip
+                - http_port
+                - https_port
+              properties:
+                type:
+                  type: string
+                  enum:
+                    - device
+                    - server
+                ip:
+                  type: string
+                http_port:
+                  type: integer
+                https_port:
+                  type: integer
+      responses:
+        '200':
+          description: Device added
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultOk'
+  /api/talk/setLDLinkDEnable:
+    post:
+      tags:
+        - Voice Intercom
+      operationId: setLocalDeviceLinkDevice
+      summary: Set connection between local device and target device
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - l_dev_ip
+                - dev_ip
+                - enable
+              properties:
+                l_dev_ip:
+                  type: string
+                dev_ip:
+                  type: string
+                enable:
+                  type: boolean
+                  description: 'true=connect, false=disconnect'
+      responses:
+        '200':
+          description: Connection state changed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultOk'
+  /api/talk/setWLinkDEnable:
+    post:
+      tags:
+        - Voice Intercom
+      operationId: setWebLinkDevice
+      summary: Set connection between web page and target device
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - dev_ip
+                - enable
+              properties:
+                dev_ip:
+                  type: string
+                enable:
+                  type: boolean
+      responses:
+        '200':
+          description: Connection state changed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultOk'
+  /api/talk/setLDLinkSEnable:
+    post:
+      tags:
+        - Voice Intercom
+      operationId: setDeviceLinkServer
+      summary: Set connection between device and voice server
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - l_dev_ip
+                - ser_ip
+                - enable
+              properties:
+                l_dev_ip:
+                  type: string
+                ser_ip:
+                  type: string
+                enable:
+                  type: boolean
+      responses:
+        '200':
+          description: Connection state changed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultOk'
+  /api/talk/queryLDeviceConnectStatus:
+    get:
+      tags:
+        - Voice Intercom
+      operationId: queryDeviceConnectStatus
+      summary: Query device connection status
+      responses:
+        '200':
+          description: Connection status
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  result:
+                    type: string
+                  msg:
+                    type: object
+                    properties:
+                      connect_status:
+                        type: string
+                        enum:
+                          - noconnect
+                          - connecting
+                          - connected
+                      connect_ip:
+                        type: string
+  /api/talk/queryDeviceList:
+    get:
+      tags:
+        - Voice Intercom
+      operationId: queryDeviceList
+      summary: Query device list for voice intercom
+      responses:
+        '200':
+          description: Device list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  result:
+                    type: string
+                  msg:
+                    type: object
+                    properties:
+                      local_device:
+                        $ref: '#/components/schemas/TalkLocalDevice'
+                      other_device:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/TalkOtherDevice'
+  /api/talk/deleteDevice:
+    post:
+      tags:
+        - Voice Intercom
+      operationId: deleteTalkDevice
+      summary: Delete device from voice intercom list
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - device_ip
+              properties:
+                device_ip:
+                  type: string
+      responses:
+        '200':
+          description: Device deleted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultOk'
+  /api/talk/queryLocalDeviceSerial:
+    get:
+      tags:
+        - Voice Intercom
+      operationId: queryLocalDeviceSerial
+      summary: Query serial number of local device
+      responses:
+        '200':
+          description: Serial number
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  result:
+                    type: string
+                  msg:
+                    type: object
+                    properties:
+                      serial:
+                        type: string
+  /api/talk/talkVersion:
+    get:
+      tags:
+        - Voice Intercom
+      operationId: getTalkServerVersion
+      summary: Talk server version
+      responses:
+        '200':
+          description: Version info
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  result:
+                    type: string
+                  msg:
+                    type: object
+                    properties:
+                      version:
+                        type: string
+                        example: 1.10.0001
+  /api/talk/setLanguage:
+    post:
+      tags:
+        - Voice Intercom
+      operationId: setTalkLanguage
+      summary: Set voice intercom display language
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - language
+              properties:
+                language:
+                  type: string
+                  enum:
+                    - cn
+                    - zh
+                  description: 'cn=English, zh=Chinese'
+      responses:
+        '200':
+          description: Language set
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultOk'
+  /api/talk/notifyDevDelTalk:
+    post:
+      tags:
+        - Voice Intercom
+      operationId: notifyDeviceCallDeletion
+      summary: Notify device for call deletion (internal)
+      description: Internal interface — not accessible to the front-end.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - c_ip
+                - s_ip
+              properties:
+                c_ip:
+                  type: string
+                  description: IP of the other device
+                s_ip:
+                  type: string
+                  description: IP of the local device
+      responses:
+        '200':
+          description: Notification sent
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultOk'
+  /api/talk/dLinkLDEnable:
+    post:
+      tags:
+        - Voice Intercom
+      operationId: deviceRequestConnection
+      summary: 'Device request connection (internal, device-to-device)'
+      description: Internal interface — not accessible to the front-end.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - c_dev_ip
+                - c_dev_info
+                - s_dev_ip
+              properties:
+                c_dev_ip:
+                  type: string
+                  description: IP of the requesting device
+                c_dev_info:
+                  type: object
+                  properties:
+                    version:
+                      type: string
+                    http_port:
+                      type: integer
+                    https_port:
+                      type: integer
+                s_dev_ip:
+                  type: string
+                  description: IP of the local device
+      responses:
+        '200':
+          description: Connection established
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultOk'
+components:
+  parameters:
+    AppHeader:
+      name: App
+      in: header
+      schema:
+        type: string
+        example: '{"language":"en"}'
+      description: 'JSON language preference: {"language":"en"} or {"language":"zh"}'
+    LanguageHeader:
+      name: language
+      in: header
+      schema:
+        type: string
+        enum:
+          - en
+          - cn
+      description: Language for error messages
+  schemas:
+    ResultOk:
+      type: object
+      properties:
+        result:
+          type: string
+          example: ok
+    UserInfo:
+      type: object
+      properties:
+        id:
+          type: string
+          description: Username
+        alias:
+          type: string
+        web:
+          type: boolean
+          description: Whether web-based user creation is allowed
+        api:
+          type: boolean
+        create_time:
+          type: string
+          example: '1970-01-01 00:00:00'
+    ProtocolConfig:
+      type: object
+      required:
+        - http
+        - https
+        - httpPort
+        - httpsPort
+      properties:
+        http:
+          type: boolean
+          description: Enable HTTP
+        https:
+          type: boolean
+          description: Enable HTTPS
+        httpPort:
+          type: integer
+          example: 80
+        httpsPort:
+          type: integer
+          example: 443
+    NetworkSpeed:
+      type: object
+      properties:
+        receive:
+          type: number
+          description: Data received between two calls
+        transmit:
+          type: number
+          description: Data sent
+        speed:
+          type: number
+          description: Network card speed (Mbps)
+    SystemInfo:
+      type: object
+      properties:
+        version:
+          type: object
+          properties:
+            ndiVersion:
+              type: string
+            hardwareVersion:
+              type: string
+            softwareVersion:
+              type: string
+            serialNumber:
+              type: string
+            product:
+              type: string
+            oem:
+              type: string
+        cpu:
+          type: object
+          properties:
+            precent:
+              type: number
+              description: CPU utilization (%)
+        mem:
+          type: object
+          properties:
+            precent:
+              type: number
+            total:
+              type: integer
+              description: Total memory (KB)
+            used:
+              type: integer
+              description: Used memory (KB)
+        disk:
+          type: object
+          properties:
+            precent:
+              type: number
+            free:
+              type: integer
+              description: Free disk space (KB)
+            used:
+              type: integer
+            total:
+              type: integer
+        persisTime:
+          type: object
+          properties:
+            uptime:
+              type: number
+              description: System uptime (seconds)
+    ChannelMapping:
+      type: object
+      properties:
+        output_channel:
+          type: integer
+          minimum: 1
+          maximum: 8
+        source_channel:
+          type: integer
+          minimum: 1
+          maximum: 8
+    DecodingInfo:
+      type: object
+      properties:
+        name:
+          type: string
+          description: Currently decoding NDI Source name. '(Blank)' if outputting blank.
+        ip:
+          type: string
+          description: IP of decoding source. '0.0.0.0' if none.
+        online:
+          type: boolean
+        resolution:
+          type: string
+          description: User-friendly resolution string
+          example: 1920x1080p 60Hz
+        codec:
+          type: string
+          description: Encoding format (e.g. SHQ2). 'UNKNOWN' if offline.
+        bitrate:
+          type: integer
+          description: Bitrate in Kbps
+        deInterlace:
+          type: boolean
+        interlaced:
+          type: integer
+          description: '0=progressive (p), 1=interlaced (i)'
+        frame_rate:
+          type: integer
+        audio:
+          type: string
+          example: 48.0KHz / 2CH
+        url:
+          type: string
+        xRes:
+          type: integer
+        yRes:
+          type: integer
+        audio_sampling:
+          type: integer
+        audio_channels:
+          type: integer
+        hdcp:
+          type: integer
+          description: '1=enabled, 0=disabled'
+        out_colorspace:
+          type: integer
+          description: '0=RGB444, 1=YUV422, 2=YUV444'
+        supported:
+          type: boolean
+          description: Whether device supports decoding this source
+        output_resolution_choose:
+          type: string
+        output_resolution:
+          type: string
+        hdmi_channels:
+          type: integer
+        hdmi_channels_mapping:
+          type: array
+          items:
+            $ref: '#/components/schemas/ChannelMapping'
+        line_out_channels:
+          type: integer
+        line_out_channels_mapping:
+          type: array
+          items:
+            $ref: '#/components/schemas/ChannelMapping'
+        ndi_connection:
+          type: string
+    DecodingOutputSettings:
+      type: object
+      required:
+        - output_resolution
+        - hdmi_channels
+        - output_framerate
+        - hdmi_channels_mapping
+        - line_out_channels
+        - line_out_channels_mapping
+        - hdcp
+        - out_colorspace
+      properties:
+        output_resolution:
+          type: string
+          enum:
+            - auto
+            - 1280x720
+            - 1920x1080
+            - 3840x2160
+        hdmi_channels:
+          type: integer
+          enum:
+            - 2
+            - 4
+            - 6
+            - 8
+        line_out_channels:
+          type: integer
+        output_framerate:
+          type: integer
+          description: Output frame rate (no practical use in current version)
+        hdmi_channels_mapping:
+          type: array
+          items:
+            $ref: '#/components/schemas/ChannelMapping'
+          description: Must provide all 8 channels
+        line_out_channels_mapping:
+          type: array
+          items:
+            $ref: '#/components/schemas/ChannelMapping'
+          description: Must provide all 8 channels
+        hdcp:
+          type: integer
+          enum:
+            - 0
+            - 1
+          description: '0=disabled, 1=enabled'
+        out_colorspace:
+          type: integer
+          enum:
+            - 0
+            - 1
+            - 2
+          description: '0=RGB444, 1=YUV422, 2=YUV444'
+    NdiSource:
+      type: object
+      properties:
+        name:
+          type: string
+        group:
+          type: string
+        original_url:
+          type: string
+        ip:
+          type: string
+        port:
+          type: integer
+        id:
+          type: integer
+        group_name:
+          type: string
+        device_name:
+          type: string
+        channel_name:
+          type: string
+        series:
+          type: string
+        enable:
+          type: integer
+          description: '1=defined, 0=not defined'
+        url:
+          type: string
+    Preset:
+      type: object
+      properties:
+        id:
+          type: integer
+          description: '1-9=NDI source preset, 0=Blank'
+        name:
+          type: string
+        url:
+          type: string
+        group:
+          type: string
+        online:
+          type: string
+          enum:
+            - 'on'
+            - 'off'
+        warning:
+          type: string
+        device_name:
+          type: string
+        channel_name:
+          type: string
+        ip:
+          type: string
+        port:
+          type: integer
+        enable:
+          type: integer
+          description: '1=defined, 0=undefined'
+    EncodingParams:
+      type: object
+      properties:
+        yuv:
+          type: string
+        max_bitrate:
+          type: integer
+        gdr_mode:
+          type: integer
+        gop_length:
+          type: integer
+        b_frames:
+          type: integer
+        target_bitrate:
+          type: integer
+        cpb_size:
+          type: integer
+        initial_delay:
+          type: integer
+        periodicity_idr:
+          type: integer
+        prefetch_buffer:
+          type: boolean
+        low_bandwidth:
+          type: boolean
+        filler_data:
+          type: boolean
+        control_rate:
+          type: string
+          enum:
+            - low-latency
+            - cbr
+            - vbr
+        hx_version:
+          type: integer
+          description: '2=HX2, 3=HX3'
+        mode:
+          type: string
+          enum:
+            - x-h264
+            - x-h265
+        profile:
+          type: string
+          enum:
+            - Baseline
+            - Extended
+            - Main
+            - High
+        alignment:
+          type: string
+          enum:
+            - au
+            - nal
+        mode_version:
+          type: integer
+          description: '1=x-h264, 2=x-h265'
+        started:
+          type: boolean
+    VideoSourceParams:
+      type: object
+      properties:
+        width:
+          type: integer
+        height:
+          type: integer
+        framerate:
+          type: integer
+        interlaced:
+          type: integer
+        io_mode:
+          type: integer
+        device:
+          type: string
+        framerate_D:
+          type: integer
+        enable:
+          type: integer
+        started:
+          type: boolean
+        signal:
+          type: string
+        resolution:
+          type: string
+        source:
+          type: string
+          enum:
+            - sdi
+            - hdmi
+    SetEncodingParams:
+      type: object
+      required:
+        - key
+      properties:
+        key:
+          type: string
+          enum:
+            - main
+            - main_full
+          description: Must match the URL path
+        target_bitrate:
+          type: integer
+          description: '55=Very Low, 75=Low, 100=Default, 150=High, 200=Very High'
+        mode_version:
+          type: integer
+          description: '1=x-h264, 2=x-h265'
+        hx_version:
+          type: integer
+          description: '2=NDI|HX2, 3=NDI|HX3'
+        yuv:
+          type: string
+          enum:
+            - NV12
+            - NV16
+            - NV12_10LE32
+            - NV16_10LE32
+          description: 'NV12=YUV420 8bit, NV16=YUV420 10bit, NV12_10LE32=YUV422 8bit, NV16_10LE32=YUV422 10bit'
+    StreamInfo:
+      type: object
+      properties:
+        type:
+          type: string
+          enum:
+            - NDI-HX
+            - NDI-HB
+        name:
+          type: string
+        enable:
+          type: boolean
+        group:
+          type: string
+        ttl:
+          oneOf:
+            - type: string
+            - type: integer
+        channel_name:
+          type: string
+        connection:
+          type: string
+        netmask:
+          type: string
+        netprefix:
+          type: string
+        discovery_server:
+          type: object
+          properties:
+            enable:
+              type: boolean
+            address:
+              type: string
+    StreamProperties:
+      allOf:
+        - $ref: '#/components/schemas/StreamInfo'
+        - type: object
+          properties:
+            location:
+              type: string
+              nullable: true
+              description: Obsolete in current version
+            started:
+              type: boolean
+            source:
+              type: string
+              enum:
+                - sdi
+                - hdmi
+              description: N60 is fixed as hdmi
+    PtzInfo:
+      type: object
+      properties:
+        enable:
+          type: integer
+          description: '1=enabled, 0=disabled'
+        typ:
+          type: string
+          enum:
+            - network
+            - serial
+        network:
+          type: object
+          properties:
+            protocol:
+              type: string
+              enum:
+                - TCP
+                - UDP
+            addr:
+              type: string
+            port:
+              type: integer
+            ptz_protocol:
+              type: string
+            ptz_addr:
+              type: string
+        serial:
+          type: object
+          properties:
+            device:
+              type: string
+            baudrate:
+              type: integer
+            parity:
+              type: string
+            startBits:
+              type: integer
+            endBits:
+              type: integer
+            xonxoff:
+              type: integer
+            rtscts:
+              type: integer
+            ptz_protocol:
+              type: string
+            ptz_addr:
+              type: string
+    PtzModifyRequest:
+      type: object
+      required:
+        - enable
+        - typ
+      properties:
+        enable:
+          type: integer
+          enum:
+            - 0
+            - 1
+        typ:
+          type: string
+          enum:
+            - network
+            - serial
+        device:
+          type: string
+        baudrate:
+          type: integer
+        parity:
+          type: string
+        startBits:
+          type: integer
+        endBits:
+          type: integer
+        xonxoff:
+          type: integer
+        rtscts:
+          type: integer
+        ptz_protocol:
+          type: string
+          enum:
+            - Sony Visca
+            - Pelco-d
+            - Pelco-p
+        ptz_addr:
+          type: integer
+        protocol:
+          type: string
+          enum:
+            - TCP
+            - UDP
+        addr:
+          type: string
+        port:
+          type: integer
+    NetworkInfo:
+      type: object
+      properties:
+        status:
+          type: string
+          enum:
+            - up
+            - down
+        address:
+          type: string
+        netmask:
+          type: string
+        gw:
+          type: string
+        mac:
+          type: string
+        method:
+          type: string
+          enum:
+            - dhcp
+            - static
+        enable:
+          type: boolean
+        dns:
+          type: string
+          description: Semicolon-separated DNS addresses
+        device:
+          type: string
+    NetworkConfig:
+      type: object
+      required:
+        - address
+        - netmask
+        - gw
+        - mac
+        - method
+        - enable
+      properties:
+        address:
+          type: string
+        netmask:
+          type: string
+        gw:
+          type: string
+        mac:
+          type: string
+        method:
+          type: string
+          enum:
+            - dhcp
+            - static
+        enable:
+          type: boolean
+        dns:
+          type: string
+    BondingConfig:
+      type: object
+      required:
+        - mac
+        - address
+        - netmask
+        - gw
+        - dns
+        - mode
+        - method
+      properties:
+        mac:
+          type: string
+        address:
+          type: string
+        netmask:
+          type: string
+        gw:
+          type: string
+        dns:
+          type: array
+          items:
+            type: string
+        mode:
+          type: string
+          enum:
+            - '0'
+            - '1'
+          description: '0=Round-robin, 1=Active-passive'
+        method:
+          type: string
+          enum:
+            - dhcp
+            - static
+    BondingInfo:
+      type: object
+      properties:
+        status:
+          type: boolean
+          description: 'false=normal mode, true=link aggregation mode'
+        desc:
+          type: string
+        method:
+          type: string
+        mac:
+          type: string
+        address:
+          type: string
+        netmask:
+          type: string
+        gw:
+          type: string
+        dns:
+          type: array
+          items:
+            type: string
+        mode:
+          type: string
+          description: '0=Round-robin, 1=Active-passive'
+        eth0_status:
+          type: string
+        eth1_status:
+          type: string
+    StaticRouteRequest:
+      type: object
+      required:
+        - interface
+        - target
+        - netmask
+        - gateway
+        - mtu
+        - metric
+      properties:
+        interface:
+          type: string
+          enum:
+            - eth0
+            - eth1
+        target:
+          type: string
+        netmask:
+          type: string
+        gateway:
+          type: string
+        mtu:
+          type: integer
+          example: 1500
+        metric:
+          type: integer
+          example: 0
+    StaticRoute:
+      allOf:
+        - $ref: '#/components/schemas/StaticRouteRequest'
+        - type: object
+          properties:
+            id:
+              type: integer
+            status:
+              type: integer
+              description: Route enable status
+    KiloLinkConfig:
+      type: object
+      required:
+        - ip
+        - port
+        - ifname
+        - key
+        - crypto
+        - enable
+      properties:
+        ip:
+          type: string
+          description: KiloLink server address
+        port:
+          type: integer
+          example: 50000
+        ifname:
+          type: array
+          items:
+            type: string
+          example:
+            - eth0
+        key:
+          type: string
+          description: Authorization code
+        crypto:
+          type: boolean
+          description: Encryption enabled
+        enable:
+          type: boolean
+          description: KiloLink service enabled
+    TalkLocalDevice:
+      type: object
+      properties:
+        name:
+          type: string
+        ip:
+          type: string
+        type:
+          type: string
+        usb_status:
+          type: boolean
+        talk_status:
+          type: boolean
+        connect_status:
+          type: string
+          enum:
+            - noconnect
+            - connecting
+            - connected
+        connect_ip:
+          type: string
+        connect_type:
+          type: string
+          nullable: true
+          description: 'null=none, web, device, server'
+        version:
+          type: string
+          nullable: true
+        http_port:
+          type: integer
+        https_port:
+          type: integer
+    TalkOtherDevice:
+      type: object
+      properties:
+        name:
+          type: string
+        ip:
+          type: string
+        type:
+          type: string
+          enum:
+            - device
+            - server
+        discovery_mode:
+          type: string
+          enum:
+            - auto
+            - manual
+        selected:
+          type: boolean
+        connect_status:
+          type: string
+          enum:
+            - noconnect
+            - connecting
+            - connected
+        talk_status:
+          type: string
+          enum:
+            - ready
+            - talking
+            - busy
+        connect_error_info:
+          type: string
+          nullable: true
+        version:
+          type: string
+        http_port:
+          type: integer
+        https_port:
+          type: integer
+        auth_code:
+          type: string
+          nullable: true

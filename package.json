@@ -1,0 +1,14 @@
+{
+  "name": "kiloapi-n60",
+  "version": "1.0.0",
+  "description": "C# implementation of the Kiloview N60 API",
+  "license": "BSD-2-Clause",
+  "author": "Nicholas Pepper, CTS-D",
+  "scripts": {
+    "generate": "openapi-generator-cli generate -i ./documentation/n60-openapi.yaml -g csharp -c ./generate.json -o ./api",
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "devDependencies": {
+    "@openapitools/openapi-generator-cli": "^2.30.2"
+  }
+}

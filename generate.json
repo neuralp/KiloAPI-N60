@@ -1,0 +1,5 @@
+{
+    "disallowAdditionalPropertiesIfNotPresent": false,
+    "library": "httpclient",
+    "targetFramework": "net10.0"
+}
